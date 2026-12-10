@@ -16,6 +16,9 @@ module mod_usr
   double precision :: rho_cl 
   double precision :: rho_cl_bulk                 ! refinement threshold density
 
+  logical :: fix_bg_level = .false.               
+  integer :: bg_level     = 1                     ! refinement level of background
+
 contains
 
   subroutine usr_init()
@@ -37,11 +40,32 @@ contains
   end subroutine usr_init
 
   subroutine usr_setup_background
+    double precision :: rho_bg, p_bg, g_bg
     call init_background()
 
     rho_cl      = mp_cgs * cloud_nH / unit_density
-    rho_cl_bulk = 0.1d0 * rho_cl
+    rho_cl_bulk = 0.01d0 * rho_cl
+
+    ! Cooling floor = maximum initial cloud temperature 
+    if (hd_radiative_cooling) then
+       call get_background(cloud_z - cloud_r, rho_bg, p_bg, g_bg)
+       rc_fl%tlow = p_bg / rho_cl
+       if (mype == 0) print *, 'Cooling floor T [K] = ', rc_fl%tlow * unit_temperature
+    end if
   end subroutine usr_setup_background
+
+  subroutine usr_params_read(files)
+    character(len=*), intent(in) :: files(:)
+    integer :: n
+
+    namelist /usr_list/ fix_bg_level, bg_level
+
+    do n = 1, size(files)
+       open(unitpar, file=trim(files(n)), status="old")
+       read(unitpar, usr_list, end=111)
+111    close(unitpar)
+    end do
+  end subroutine usr_params_read
 
   subroutine usr_initial_conditions(ixI^L, ixO^L, w, x)
     integer, intent(in)             :: ixI^L, ixO^L
@@ -116,31 +140,32 @@ contains
 
   end subroutine usr_gravity_field
 
-
   subroutine usr_amr_refine(igrid, level, ixI^L, ixO^L, qt, w, x, &
                             refine, coarsen)
     integer, intent(in)          :: igrid, level, ixI^L, ixO^L
     double precision, intent(in) :: qt, w(ixI^S, nw), x(ixI^S, 1:ndim)
     integer, intent(inout)       :: refine, coarsen
 
-    integer, parameter          :: level_bg = 2
-    double precision, parameter :: C_min    = 1.0d-3
-    logical                     :: has_tracer, has_bulk
+    double precision, parameter :: C_min = 1.0d-6
+    logical                     :: has_bulk
 
     if (hd_n_tracer < 1) return
 
-    has_tracer = any(w(ixO^S, tracer(1)) > C_min * w(ixO^S, rho_))
-    has_bulk   = any(w(ixO^S, tracer(1)) > C_min * w(ixO^S, rho_) .and. &
-                     w(ixO^S, rho_)      > rho_cl_bulk)
+    ! w is CONSERVED here, so tracer(1) holds rho*C
+    has_bulk = any(w(ixO^S, tracer(1)) > C_min * w(ixO^S, rho_) .and. &
+                   w(ixO^S, rho_)      > rho_cl_bulk)
 
     if (has_bulk) then
-       refine  = 1                           ! bulk cloud: force refinement
-       coarsen = 0
-    else if (has_tracer) then
-       refine = -1                           ! diluted remnant: stop refining it
-       if (level > level_bg) coarsen = 1     ! and release the cells
+       refine = 1;  coarsen = -1
+    else if (fix_bg_level) then
+       ! background and diluted gas: Lohner decides, never above bg_level
+       if (level > bg_level) then
+          refine = -1; coarsen = 1
+       else if (level == bg_level) then
+          refine = -1
+       end if
     end if
-    ! no tracer at all -> refine = coarsen = 0 -> Lohner decides, untouched
+    ! fix_bg_level = .false. -> refine = coarsen = 0 -> Lohner decides
   end subroutine usr_amr_refine
 end module mod_usr
 

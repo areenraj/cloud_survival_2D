@@ -25,7 +25,10 @@ module mod_background
   ! R_Sun is the Ferriere reference radius — fixed.
   double precision            :: R0       = 8.122d0   ! overridable from par file
   double precision, parameter :: R_Sun    = 8.5d0
-  double precision            :: p_offset = 5.4d-13
+
+  ! Mid-plane pressure (dyn cm^-2). The profile is integrated upward from it.
+  double precision, parameter :: p_mid    = 4.1d-12
+  
   ! Ferriere–Miller halo blending regime
   double precision, parameter :: z_blend_lo = 1.0d0   ! kpc
   double precision, parameter :: z_blend_hi = 2.0d0   ! kpc
@@ -112,11 +115,12 @@ contains
        call gravity_cgs(zk, R0, g_tab(i))
     end do
 
-    p_tab(nz_tab) = p_offset
-    do i = nz_tab-1, 1, -1
-       dz = (z_tab(i+1) - z_tab(i)) * 1.0d3 * const_pc
-       p_tab(i) = p_tab(i+1) &
-                + 0.5d0 * (rho_tab(i)*g_tab(i) + rho_tab(i+1)*g_tab(i+1)) * dz
+    ! Hydrostatic: dp/dz = -rho g, trapezoidal, upward from the mid-plane
+    p_tab(1) = p_mid
+    do i = 2, nz_tab
+       dz = (z_tab(i) - z_tab(i-1)) * 1.0d3 * const_pc
+       p_tab(i) = p_tab(i-1) &
+                - 0.5d0 * (rho_tab(i-1)*g_tab(i-1) + rho_tab(i)*g_tab(i)) * dz
     end do
 
     do i = 1, nz_tab

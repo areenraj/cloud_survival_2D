@@ -1,0 +1,97 @@
+ &filelist
+    base_filename = 'output/hvc3d_adiabatic'
+    saveprim      = .true.
+    autoconvert   = .true.
+    convert_type  = 'vtuBCCmpi'
+ /
+
+ &savelist
+    dtsave_log  = 0.1d0
+    dtsave_dat  = 1.5d0
+    itsave(1,2) = 0
+    nslices       = 1
+    slicedir(1)   = 2          
+    slicecoord(1) = 0.0d0
+    dtsave_slice  = 0.25d0 
+ /
+
+ &stoplist
+    time_max = 100.0d0
+ /
+
+ &methodlist
+    time_stepper        = 'threestep'
+    flux_scheme         = 20*'hllc'
+    limiter             = 20*'koren'
+ /
+
+ &boundlist
+    typeboundary_min1 = 5*'cont'
+    typeboundary_max1 = 5*'cont'
+    typeboundary_min2 = 5*'cont'
+    typeboundary_max2 = 5*'cont'
+    typeboundary_min3 = 'cont','cont','cont','noinflow','cont'
+    typeboundary_max3 = 'cont','cont','cont','noinflow','cont'
+ /
+
+
+ &meshlist
+    refine_max_level = 5
+    refine_criterion = 3
+    max_blocks       = 4096
+
+    domain_nx1 = 32
+    domain_nx2 = 32
+    domain_nx3 = 128
+
+    w_refine_weight(1) = 0.5d0
+    w_refine_weight(5) = 0.5d0
+   
+    block_nx1  = 8
+    block_nx2  = 8
+    block_nx3  = 8
+
+    xprobmin1  = -800.0d0
+    xprobmax1  =  800.0d0
+    xprobmin2  = -800.0d0
+    xprobmax2  =  800.0d0
+    xprobmin3  = -1200.0d0
+    xprobmax3  =  5200.0d0
+ /
+
+ &paramlist
+    courantpar = 0.5d0
+ /
+
+ &hd_list
+    hd_energy   = .true.
+    hd_gravity  = .true.
+    hd_n_tracer = 1
+    hd_radiative_cooling  = .false.   
+    hd_thermal_conduction = .false.   
+ /
+
+ &rc_list
+    coolcurve      = 'SD93_m05'   
+    Tfix           = .true.       ! hold cloud gas at the floor (tlow, set in mod_usr)
+    rc_tracer_mask = .true.       
+    rc_mask_Cmin   = 1.0d-6       
+ /
+
+ ! Thermal conduction, paper eqs. 58-61
+ &tc_list
+    tc_kappa0      = 5.2571d-8    
+    tc_saturate    = .true.       
+    tc_phi_sat     = 0.316228d0   
+    tc_tracer_mask = .true.      
+    tc_mask_Cmin   = 1.0d-6
+ /
+
+ &bg_list
+    R0 = 8.122d0
+ /
+
+ &usr_list
+    fix_bg_level = .true.   
+    bg_level     = 3         
+ /

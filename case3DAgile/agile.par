@@ -1,5 +1,5 @@
  &filelist
-    base_filename = 'output/hvc3d_'
+    base_filename = 'output/hvc3d_adiabatic'
     saveprim      = .true.
     autoconvert   = .true.
     convert_type  = 'vtuBCCmpi'
@@ -9,6 +9,10 @@
     dtsave_log  = 0.1d0
     dtsave_dat  = 1.5d0
     itsave(1,2) = 0
+    nslices       = 1
+    slicedir(1)   = 2          
+    slicecoord(1) = 0.0d0
+    dtsave_slice  = 0.25d0 
  /
 
  &stoplist
@@ -65,10 +69,21 @@
     hd_energy   = .true.
     hd_gravity  = .true.
     hd_n_tracer = 1
+    hd_radiative_cooling = .false.   ! RC run: .true. (compile-time switch, rebuild after changing)
+ /
+
+ &rc_list
+    coolcurve      = 'SD93_m05'   
+    Tfix           = .true.       ! hold cloud gas at the floor (tlow, set in mod_usr)
+    rc_tracer_mask = .true.      
+    rc_mask_Cmin   = 1.0d-6       
  /
 
  &bg_list
     R0 = 8.122d0
-    p_top_k = 5.4d-13
  /
 
+ &usr_list
+    fix_bg_level = .true.   
+    bg_level     = 3         
+ /

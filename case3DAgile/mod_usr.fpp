@@ -18,8 +18,11 @@ module mod_usr
   double precision, parameter :: cloud_nH  = 0.162d0  ! cm-3,cm-3
 
   double precision :: rho_cl
-  double precision :: rho_cl_bulk !refinement threshold density
-  ${GPU_DECLARE_CREATE('rho_cl_bulk')}$
+  double precision :: rho_cl_bulk ! refinement threshold density
+
+  logical :: fix_bg_level = .false.
+  integer :: bg_level     = 1     ! refinement level of background
+  ${GPU_DECLARE_CREATE('rho_cl_bulk, fix_bg_level, bg_level')}$
 
 contains
 
@@ -34,17 +37,47 @@ contains
     usr_set_parameters => usr_setup_background
     usr_init_one_grid  => usr_initial_conditions
 
+    call usr_params_read(par_files)
+    call bg_params_read(par_files)
+
     call phys_activate()
 
   end subroutine usr_init
   
   subroutine usr_setup_background()
+#:if defined('COOLING')
+    use mod_radiative_cooling, only: rc_fl
+#:endif
+    double precision :: rho_bg, p_bg, g_bg
+
     call init_background()
 
     rho_cl      = mp_cgs * cloud_nH / unit_density
     rho_cl_bulk = 0.01d0 * rho_cl
-    ${GPU_UPDATE_DEVICE('rho_cl_bulk')}$
+
+    ${GPU_UPDATE_DEVICE('rho_cl_bulk, fix_bg_level, bg_level')}$
+
+#:if defined('COOLING')
+    ! Cooling floor = maximum initial cloud temperature 
+    call get_background(cloud_z - cloud_r, rho_bg, p_bg, g_bg)
+    rc_fl%tlow = p_bg / rho_cl
+    ${GPU_UPDATE_DEVICE('rc_fl%tlow')}$
+    if (mype == 0) print *, 'Cooling floor T [K] = ', rc_fl%tlow * unit_temperature
+#:endif
   end subroutine usr_setup_background
+
+  subroutine usr_params_read(files)
+    character(len=*), intent(in) :: files(:)
+    integer :: n
+
+    namelist /usr_list/ fix_bg_level, bg_level
+
+    do n = 1, size(files)
+       open(unitpar, file=trim(files(n)), status="old")
+       read(unitpar, usr_list, end=111)
+111    close(unitpar)
+    end do
+  end subroutine usr_params_read
 
   subroutine usr_initial_conditions(ixImin1,ixImin2,ixImin3,ixImax1,ixImax2,ixImax3,&
      ixOmin1,ixOmin2,ixOmin3,ixOmax1,ixOmax2,ixOmax3, w, x)
@@ -127,15 +160,14 @@ contains
 
   end function gravity_field
 
-
   subroutine usr_refine_grid(level, qt, w, x, refineflag, coarsenflag, norefineflag, nocoarsenflag)
     ${GPU_ROUTINE_SEQ()}$
     integer, intent(in)          :: level
     double precision, intent(in) :: qt, w(1:nw), x(1:ndim)
     logical, intent(inout)       :: refineflag, coarsenflag, norefineflag, nocoarsenflag
 
-    integer, parameter          :: level_bg = 3
-    double precision, parameter :: C_min    = 1.0d-6
+    double precision, parameter :: C_min = 1.0d-6
+    logical :: bulk_cell, fixed_bg
 
     if (qt <= 0.0d0 .and. &
         (x(1)-cloud_x)**2 + (x(2)-cloud_y)**2 + (x(3)-cloud_z)**2 < (1.2d0*cloud_r)**2) then
@@ -144,22 +176,16 @@ contains
        return
     end if
 
-    ! w is CONSERVED here, so tracer(1) holds rho*C
-    if (w(tracer(1)) > C_min * w(rho_)) then
-       if (w(rho_) > rho_cl_bulk) then
-          refineflag  = .true.  ; norefineflag  = .false.
-          coarsenflag = .false. ; nocoarsenflag = .true.
-       else if (level > level_bg) then
-          refineflag  = .false. ; norefineflag  = .true.
-          coarsenflag = .true.  ; nocoarsenflag = .false.
-       else
-          refineflag  = .false. ; norefineflag  = .true.
-          coarsenflag = .false. ; nocoarsenflag = .true.
-       end if
-    else
-       refineflag  = .false.            ; norefineflag  = .true.
-       coarsenflag = (level > level_bg) ; nocoarsenflag = .false.
-    end if
+    bulk_cell = w(tracer(1)) > C_min * w(rho_) .and. w(rho_) > rho_cl_bulk
+    fixed_bg  = .not. bulk_cell .and. fix_bg_level
+
+    ! Bulk gas: refine, never coarsen.
+    ! Background and diluted gas: Decision is left to Lohner, but never refined above certain level
+
+    refineflag    = refineflag    .or. bulk_cell
+    nocoarsenflag = nocoarsenflag .or. bulk_cell
+    coarsenflag   = coarsenflag   .and. fixed_bg .and. level >  bg_level
+    norefineflag  = norefineflag  .and. fixed_bg .and. level >= bg_level
 
   end subroutine usr_refine_grid
 
